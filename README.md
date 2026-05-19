@@ -43,6 +43,8 @@ npm run build
 
 ## Quick Start
 
+![](quick-start.png)
+
 Example MCP client configuration using the local build:
 
 ```json
@@ -77,6 +79,8 @@ Key inputs:
 
 ### `searxng_news_headlines`
 
+![](searxng_news_headlines.png)
+
 News-focused wrapper around SearXNG with `news` category and same-day recency defaults.
 
 ### `searxng_image_search`
@@ -84,6 +88,8 @@ News-focused wrapper around SearXNG with `news` category and same-day recency de
 Image-focused wrapper around SearXNG.
 
 ### `searxng_video_search`
+
+![](sear_xng_video_search.png)
 
 Video-focused wrapper around SearXNG.
 
@@ -143,4 +149,3 @@ npm run build
 
 - This fork currently keeps the original package name.
 - The MCP package identifier in `package.json` still reflects the upstream namespace.
-- The untracked `mcp-searxng-1.0.3.tgz` file in the worktree is unrelated to runtime behavior.
