@@ -89,7 +89,7 @@ Image-focused wrapper around SearXNG.
 
 ### `searxng_video_search`
 
-![](sear_xng_video_search.png)
+![](searxng_video_search.png)
 
 Video-focused wrapper around SearXNG.
 
