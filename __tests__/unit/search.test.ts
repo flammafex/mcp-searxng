@@ -7,7 +7,7 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { performWebSearch } from '../../src/search.js';
+import { performWebSearch, summarizeSearchResponse } from '../../src/search.js';
 import { testFunction, createTestResults, printTestSummary } from '../helpers/test-utils.js';
 import { createMockServer } from '../helpers/mock-server.js';
 import { FetchMocker, createMockFetch, createCapturingMockFetch } from '../helpers/mock-fetch.js';
@@ -26,7 +26,7 @@ async function runTests() {
     const mockServer = createMockServer();
     
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
       assert.fail('Should have thrown configuration error');
     } catch (error: any) {
       assert.ok(error.message.includes('SEARXNG_URL not configured') || error.message.includes('Configuration'));
@@ -41,7 +41,7 @@ async function runTests() {
     const mockServer = createMockServer();
     
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
       assert.fail('Should have thrown configuration error for invalid URL');
     } catch (error: any) {
       assert.ok(error.message.includes('Configuration Issues') || error.message.includes('invalid format'));
@@ -62,7 +62,22 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query', 2, 'day', 'en', 1);
+      await performWebSearch(mockServer as any, {
+        query: 'test query',
+        pageno: 2,
+        time_range: 'day',
+        categories: ['news', 'science'],
+        engines: ['duckduckgo', 'wikipedia'],
+        language: 'en',
+        results_on_new_tab: true,
+        image_proxy: true,
+        autocomplete: 'duckduckgo',
+        theme: 'simple',
+        enabled_plugins: ['Hash_plugin'],
+        disabled_plugins: ['Tor_check_plugin'],
+        enabled_engines: ['duckduckgo'],
+        disabled_engines: ['bing'],
+      });
     } catch (error: any) {
       // Expected to fail with mock error
     }
@@ -73,8 +88,18 @@ async function runTests() {
     assert.ok(url.searchParams.get('q') === 'test query');
     assert.ok(url.searchParams.get('pageno') === '2');
     assert.ok(url.searchParams.get('time_range') === 'day');
+    assert.ok(url.searchParams.get('categories') === 'news,science');
+    assert.ok(url.searchParams.get('engines') === 'duckduckgo,wikipedia');
     assert.ok(url.searchParams.get('language') === 'en');
-    assert.ok(url.searchParams.get('safesearch') === '1');
+    assert.ok(url.searchParams.get('results_on_new_tab') === '1');
+    assert.ok(url.searchParams.get('image_proxy') === 'True');
+    assert.ok(url.searchParams.get('autocomplete') === 'duckduckgo');
+    assert.ok(url.searchParams.get('safesearch') === '2');
+    assert.ok(url.searchParams.get('theme') === 'simple');
+    assert.ok(url.searchParams.get('enabled_plugins') === 'Hash_plugin');
+    assert.ok(url.searchParams.get('disabled_plugins') === 'Tor_check_plugin');
+    assert.ok(url.searchParams.get('enabled_engines') === 'duckduckgo');
+    assert.ok(url.searchParams.get('disabled_engines') === 'bing');
     assert.ok(url.searchParams.get('format') === 'json');
 
     fetchMocker.restore();
@@ -95,7 +120,7 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
     } catch (error: any) {
       // Expected
     }
@@ -116,7 +141,7 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
     } catch (error: any) {
       // Expected
     }
@@ -142,7 +167,7 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
     } catch (error: any) {
       // Expected to fail with mock error
     }
@@ -175,7 +200,7 @@ async function runTests() {
       fetchMocker.mock(mockFetch);
 
       try {
-        await performWebSearch(mockServer as any, 'test query');
+        await performWebSearch(mockServer as any, { query: 'test query' });
         assert.fail(`Should have thrown server error for status ${statusCode}`);
       } catch (error: any) {
         assert.ok(error.message.includes('Server Error') || error.message.includes(`${statusCode}`));
@@ -201,7 +226,7 @@ async function runTests() {
     } as any));
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
       assert.fail('Should have thrown JSON parsing error');
     } catch (error: any) {
       assert.ok(error.message.includes('JSON Error') || error.message.includes('Invalid JSON') || error.name === 'MCPSearXNGError');
@@ -220,7 +245,7 @@ async function runTests() {
     fetchMocker.mock(mockFetch);
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
       assert.fail('Should have thrown data error for missing results');
     } catch (error: any) {
       assert.ok(error.message.includes('Data Error') || error.message.includes('results'));
@@ -238,32 +263,52 @@ async function runTests() {
 
     fetchMocker.mock(mockFetch);
 
-    const result = await performWebSearch(mockServer as any, 'test query');
-    assert.ok(typeof result === 'string');
-    assert.ok(result.includes('No results found'));
+    const result = await performWebSearch(mockServer as any, { query: 'test query' });
+    if (result.response_mode !== 'normalized') {
+      assert.fail('Expected normalized response mode');
+    }
+    assert.equal(result.total_results, 0);
+    assert.equal(result.returned_results, 0);
+    assert.deepEqual(result.results, []);
+    assert.deepEqual(result.answers, []);
 
     fetchMocker.restore();
     envManager.restore();
   }, results);
 
-  await testFunction('Successful search with results formatting', async () => {
+  await testFunction('Successful search returns normalized structured payload', async () => {
     envManager.set('SEARXNG_URL', 'https://test-searx.example.com');
     
     const mockServer = createMockServer();
     const mockFetch = createMockFetch({
       json: {
+        query: 'test query',
+        answers: ['Direct answer'],
+        suggestions: ['test suggestion'],
         results: [
           {
             title: 'Test Result 1',
             content: 'This is test content 1',
             url: 'https://example.com/1',
-            score: 0.95
+            score: 0.95,
+            img_src: 'https://images.example.com/1.jpg',
+            thumbnail_src: 'https://images.example.com/1-thumb.jpg',
+            publishedDate: '2026-05-18',
+            engine: 'duckduckgo',
+            author: 'Example Author',
+            priority: 1
           },
           {
             title: 'Test Result 2',
             content: 'This is test content 2',
             url: 'https://example.com/2',
             score: 0.87
+          },
+          {
+            title: 'Duplicate URL',
+            content: 'Should be removed',
+            url: 'https://example.com/2',
+            score: 0.1
           }
         ]
       }
@@ -271,12 +316,153 @@ async function runTests() {
 
     fetchMocker.mock(mockFetch);
 
-    const result = await performWebSearch(mockServer as any, 'test query');
-    assert.ok(typeof result === 'string');
-    assert.ok(result.includes('Test Result 1'));
-    assert.ok(result.includes('Test Result 2'));
-    assert.ok(result.includes('https://example.com/1'));
-    assert.ok(result.includes('https://example.com/2'));
+    const result = await performWebSearch(mockServer as any, { query: 'test query' });
+    if (result.response_mode !== 'normalized') {
+      assert.fail('Expected normalized response mode');
+    }
+    assert.equal(result.query, 'test query');
+    assert.equal(result.total_results, 2);
+    assert.equal(result.returned_results, 2);
+    assert.equal(result.answers[0], 'Direct answer');
+    assert.equal(result.answer_summary, 'Direct answer');
+    assert.equal(result.suggestions[0], 'test suggestion');
+    assert.equal(result.results[0].title, 'Test Result 1');
+    assert.equal(result.results[0].imageUrl, 'https://images.example.com/1.jpg');
+    assert.equal(result.results[0].thumbnail, 'https://images.example.com/1-thumb.jpg');
+    assert.equal(result.results[0].publishedDate, '2026-05-18');
+    assert.equal(result.results[0].engine, 'duckduckgo');
+    assert.equal(result.results[0].author, 'Example Author');
+    assert.equal(result.results[0].metadata?.priority, 1);
+    assert.equal(result.results[1].url, 'https://example.com/2');
+
+    fetchMocker.restore();
+    envManager.restore();
+  }, results);
+
+  await testFunction('Raw response mode returns upstream payload wrapper', async () => {
+    envManager.set('SEARXNG_URL', 'https://test-searx.example.com');
+
+    const mockServer = createMockServer();
+    const mockFetch = createMockFetch({
+      json: {
+        query: 'kittens',
+        results: [
+          {
+            title: 'Kitten One',
+            content: 'First kitten',
+            url: 'https://example.com/kitten-1',
+            score: 0.91
+          }
+        ],
+        answers: ['kitten answer'],
+        custom_field: { source: 'upstream' }
+      }
+    });
+
+    fetchMocker.mock(mockFetch);
+
+    const result = await performWebSearch(mockServer as any, { query: 'kittens', response_mode: 'raw' });
+    if (result.response_mode !== 'raw') {
+      assert.fail('Expected raw response mode');
+    }
+    assert.equal(result.query, 'kittens');
+    assert.equal(result.total_results, 1);
+    assert.equal(result.returned_results, 1);
+    assert.ok(Array.isArray(result.data.results));
+    assert.equal(result.data.answers?.[0], 'kitten answer');
+    assert.deepEqual(result.data.custom_field, { source: 'upstream' });
+
+    fetchMocker.restore();
+    envManager.restore();
+  }, results);
+
+  await testFunction('Weather answers are promoted into summary fields and visible text', async () => {
+    envManager.set('SEARXNG_URL', 'https://test-searx.example.com');
+
+    const mockServer = createMockServer();
+    const mockFetch = createMockFetch({
+      json: {
+        query: 'nyc',
+        results: [],
+        answers: [
+          {
+            engine: 'duckduckgo weather',
+            template: 'answer/weather.html',
+            current: {
+              summary: 'New York: 29 °C, Clear sky'
+            },
+            forecasts: [
+              { datetime: { datetime: '2026-05-18T16:00:00Z' }, summary: 'New York: 28 °C, Clear sky' },
+              { datetime: { datetime: '2026-05-18T17:00:00Z' }, summary: 'New York: 29 °C, Clear sky' },
+              { datetime: { datetime: '2026-05-18T18:00:00Z' }, summary: 'New York: 29 °C, Clear sky' }
+            ]
+          }
+        ]
+      }
+    });
+
+    fetchMocker.mock(mockFetch);
+
+    const result = await performWebSearch(mockServer as any, { query: '!weather nyc' });
+    if (result.response_mode !== 'normalized') {
+      assert.fail('Expected normalized response mode');
+    }
+    assert.equal(result.answer_type, 'weather');
+    assert.equal(result.answer_summary, 'New York: 29 °C, Clear sky');
+    assert.ok(result.primary_answer);
+
+    const summary = summarizeSearchResponse(result);
+    assert.ok(summary.includes('Answer: New York: 29 °C, Clear sky'));
+    assert.ok(summary.includes('2026-05-18 16:00:00 UTC: New York: 28 °C, Clear sky'));
+
+    fetchMocker.restore();
+    envManager.restore();
+  }, results);
+
+  await testFunction('Legacy answers are rendered ahead of regular results', async () => {
+    envManager.set('SEARXNG_URL', 'https://test-searx.example.com');
+
+    const mockServer = createMockServer();
+    const mockFetch = createMockFetch({
+      json: {
+        query: '100 usd to eur',
+        answers: [
+          {
+            engine: 'currency',
+            template: 'answer/legacy.html',
+            answer: '100.0 USD = 85.80812874 EUR'
+          }
+        ],
+        results: [
+          {
+            title: 'USD to EUR converter',
+            content: 'Conversion site',
+            url: 'https://example.com/converter',
+            score: 0.8
+          }
+        ],
+        infoboxes: [
+          {
+            infobox: 'Noisy box',
+            content: 'Should not appear in visible summary'
+          }
+        ]
+      }
+    });
+
+    fetchMocker.mock(mockFetch);
+
+    const result = await performWebSearch(mockServer as any, { query: '!currency 100 usd to eur' });
+    if (result.response_mode !== 'normalized') {
+      assert.fail('Expected normalized response mode');
+    }
+    assert.equal(result.answer_type, 'currency');
+    assert.equal(result.answer_summary, '100.0 USD = 85.80812874 EUR');
+
+    const summary = summarizeSearchResponse(result);
+    assert.ok(summary.startsWith('Answer: 100.0 USD = 85.80812874 EUR'));
+    assert.ok(summary.includes('Top results:'));
+    assert.ok(!summary.includes('Should not appear in visible summary'));
 
     fetchMocker.restore();
     envManager.restore();
@@ -295,7 +481,7 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
     } catch {
       // expected
     }
@@ -321,7 +507,7 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
     } catch {
       // expected
     }
@@ -346,7 +532,7 @@ async function runTests() {
     } as any));
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
       assert.fail('Expected server error');
     } catch (error: any) {
       assert.ok(error.message.includes('500') || error.message.includes('Server Error'));
@@ -369,7 +555,7 @@ async function runTests() {
     } as any));
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
       assert.fail('Expected JSON error');
     } catch (error: any) {
       assert.ok(error.name === 'MCPSearXNGError' || error.message.includes('JSON'));
@@ -391,7 +577,7 @@ async function runTests() {
     });
 
     try {
-      await performWebSearch(mockServer as any, 'test query');
+      await performWebSearch(mockServer as any, { query: 'test query' });
     } catch {
       // expected
     }

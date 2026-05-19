@@ -36,7 +36,9 @@ Replace `YOUR_SEARXNG_INSTANCE_URL` with the URL of your SearXNG instance (e.g. 
 - **Pagination**: Control which page of results to retrieve.
 - **Time Filtering**: Filter results by time range (day, month, year).
 - **Language Selection**: Filter results by preferred language.
-- **Safe Search**: Control content filtering level for search results.
+- **Strict Safe Search**: Always enforce safe-search level `2`.
+- **Rich Structured Results**: Search tools return normalized structured payloads by default, with optional raw passthrough mode.
+- **Configurable Server Identity**: Override the MCP-visible server name with `MCP_SERVER_NAME`.
 
 ## How It Works
 
@@ -57,16 +59,63 @@ AI Assistant (e.g. Claude)
 ## Tools
 
 - **searxng_web_search**
-  - Execute web searches with pagination
+  - Execute web searches with pagination and the main SearXNG API controls
   - Inputs:
     - `query` (string): The search query. This string is passed to external search services.
     - `pageno` (number, optional): Search page number, starts at 1 (default 1)
+    - `categories` (string[], optional): Limit to categories like `general`, `images`, `videos`, `news`, `map`, `music`, `it`, `science`, `files`, `social_media`
+    - `engines` (string[], optional): Limit to specific configured engines
     - `time_range` (string, optional): Filter results by time range - one of: "day", "month", "year" (default: none)
     - `language` (string, optional): Language code for results (e.g., "en", "fr", "de") or "all" (default: "all")
-    - `safesearch` (number, optional): Safe search filter level (0: None, 1: Moderate, 2: Strict) (default: instance setting)
+    - `results_on_new_tab` (boolean, optional): Set SearXNG's new-tab preference for this request
+    - `image_proxy` (boolean, optional): Proxy image results through the SearXNG instance
+    - `autocomplete` (string, optional): Autocomplete provider (`google`, `dbpedia`, `duckduckgo`, `mwmbl`, `startpage`, `wikipedia`, `swisscows`, `qwant`)
+    - `theme` (string, optional): Instance theme name
+    - `enabled_plugins` / `disabled_plugins` (string[], optional): Override plugin selection for the request
+    - `enabled_engines` / `disabled_engines` (string[], optional): Override engine selection for the request
+    - `response_mode` (string, optional): `normalized` (default) for a stable rich schema or `raw` for a near-upstream payload wrapper
 
-- **web_url_read**
+SearXNG query syntax still works inside `query`, so users can also use inline modifiers such as `!images`, `!wikipedia`, `:fr`, `!!`, and special queries documented by SearXNG.
+
+  - Outputs:
+    - `structuredContent` with the full search payload
+    - default `response_mode="normalized"` includes rich `results`, `answers`, `corrections`, `suggestions`, `infoboxes`, and response metadata
+    - `response_mode="raw"` returns a thin wrapper around the upstream SearXNG JSON response
+
+- **searxng_news_headlines**
+  - Fetch recent headlines with `categories=["news"]` and `time_range="day"` baked in
+  - Inputs:
+    - `query` (string, optional): Optional topic refinement, defaults to `headlines`
+    - `pageno`, `language`, `max_results`, `engines`, `enabled_engines`, `disabled_engines`, `response_mode`
+
+- **searxng_image_search**
+  - Search in the `images` category
+  - Inputs:
+    - `query` (string): Image search query
+    - `pageno`, `time_range`, `language`, `max_results`, `image_proxy`, `engines`, `enabled_engines`, `disabled_engines`, `response_mode`
+  - Notes:
+    - normalized image results preserve image metadata such as image URLs, thumbnails, and source page URLs when present
+
+- **searxng_video_search**
+  - Search in the `videos` category
+  - Inputs:
+    - `query` (string): Video search query
+    - `pageno`, `time_range`, `language`, `max_results`, `engines`, `enabled_engines`, `disabled_engines`, `response_mode`
+
+- **searxng_search_and_read**
+  - Search first, then fetch and convert the top result pages to Markdown snippets
+  - Inputs:
+    - `query` (string): Search query
+    - `pageno`, `categories`, `engines`, `time_range`, `language`, `response_mode`
+    - `max_results` (number, optional): Top results to read, default `3`, max `5`
+    - `max_content_length` (number, optional): Per-page content cap, default `4000`
+  - Outputs:
+    - `structuredContent.search` contains the structured search payload
+    - `structuredContent.reads` contains per-page read results with success or error state
+
+- **web_url_read** (disabled by default)
   - Read and convert the content from a URL to markdown with advanced content extraction options
+  - Enable explicitly with `ENABLE_WEB_URL_READ=true` for trusted deployments
   - Inputs:
     - `url` (string): The URL to fetch and process
     - `startChar` (number, optional): Starting character position for content extraction (default: 0)
@@ -74,6 +123,16 @@ AI Assistant (e.g. Claude)
     - `section` (string, optional): Extract content under a specific heading (searches for heading text)
     - `paragraphRange` (string, optional): Return specific paragraph ranges (e.g., '1-5', '3', '10-')
     - `readHeadings` (boolean, optional): Return only a list of headings instead of full content
+
+## Prompts
+
+If your MCP client supports MCP prompts, this server also exposes prompt templates that may appear as slash commands:
+
+- `search`: general web search
+- `headlines`: current news headlines
+- `images`: image search
+- `videos`: video search
+- `search-and-read`: search first, then read the top result pages
 
 ## Installation
 
@@ -90,7 +149,8 @@ npm install -g mcp-searxng
     "searxng": {
       "command": "mcp-searxng",
       "env": {
-        "SEARXNG_URL": "YOUR_SEARXNG_INSTANCE_URL"
+        "SEARXNG_URL": "YOUR_SEARXNG_INSTANCE_URL",
+        "ENABLE_WEB_URL_READ": "false"
       }
     }
   }

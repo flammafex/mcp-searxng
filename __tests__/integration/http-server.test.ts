@@ -34,7 +34,19 @@ async function runTests() {
     assert.equal(res.body.status, 'healthy');
     assert.equal(res.body.transport, 'http');
     assert.ok(typeof res.body.version === 'string');
-    assert.equal(res.body.server, 'ihor-sokoliuk/mcp-searxng');
+    assert.equal(res.body.server, 'mcp-searxng');
+  }, results);
+
+  await testFunction('GET /health uses MCP_SERVER_NAME override', async () => {
+    envManager.set('MCP_SERVER_NAME', 'Acme Search');
+
+    const app = await createHttpServer(() => createTestMcpServer());
+    const res = await request(app).get('/health');
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.server, 'Acme Search');
+
+    envManager.restore();
   }, results);
 
   await testFunction('GET /health includes CORS headers', async () => {

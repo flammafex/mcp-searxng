@@ -1,6 +1,8 @@
 import { getCurrentLogLevel } from "./logging.js";
 import { packageVersion } from "./index.js";
 import { getHttpSecurityConfig } from "./http-security.js";
+import { getServerName } from "./server-info.js";
+import { getAvailableToolNames, isWebUrlReadEnabled } from "./tool-access.js";
 
 export function createConfigResource() {
   const security = getHttpSecurityConfig();
@@ -8,7 +10,7 @@ export function createConfigResource() {
 
   const config = {
     serverInfo: {
-      name: "ihor-sokoliuk/mcp-searxng",
+      name: getServerName(),
       version: packageVersion,
       description: "MCP server for SearXNG integration"
     },
@@ -23,8 +25,9 @@ export function createConfigResource() {
       currentLogLevel: getCurrentLogLevel()
     },
     capabilities: {
-      tools: ["searxng_web_search", "web_url_read"],
+      tools: getAvailableToolNames(),
       logging: true,
+      prompts: true,
       resources: true,
       transports: process.env.MCP_HTTP_PORT ? ["stdio", "http"] : ["stdio"]
     }
@@ -37,7 +40,7 @@ export function createHelpResource() {
   return `# SearXNG MCP Server Help
 
 ## Overview
-This is a Model Context Protocol (MCP) server that provides web search capabilities through SearXNG and URL content reading functionality.
+This is a Model Context Protocol (MCP) server that provides web search capabilities through SearXNG and URL content reading functionality. Search tools now return rich structured payloads by default and support an explicit \`raw\` response mode.
 
 ## Available Tools
 
@@ -47,15 +50,83 @@ Performs web searches using the configured SearXNG instance.
 **Parameters:**
 - \`query\` (required): The search query string
 - \`pageno\` (optional): Page number (default: 1)
+- \`categories\` (optional): Restrict search to specific SearXNG categories
+- \`engines\` (optional): Restrict search to specific SearXNG engines
 - \`time_range\` (optional): Filter by time - "day", "month", or "year"
 - \`language\` (optional): Language code like "en", "fr", "de" (default: "all")
-- \`safesearch\` (optional): Safe search level - 0 (none), 1 (moderate), 2 (strict)
+- \`results_on_new_tab\` (optional): Set SearXNG's new-tab preference for this request
+- \`image_proxy\` (optional): Proxy image results through SearXNG
+- \`autocomplete\` (optional): Autocomplete backend to use when supported by the instance
+- \`theme\` (optional): Theme name exposed by the target instance
+- \`enabled_plugins\` / \`disabled_plugins\` (optional): Override SearXNG plugin selection
+- \`enabled_engines\` / \`disabled_engines\` (optional): Override engine selection lists
+- \`response_mode\` (optional): \`normalized\` (default) for a stable rich schema, or \`raw\` for a near-upstream SearXNG payload wrapper
 
-### 2. web_url_read
+### 2. searxng_news_headlines
+Fetches recent headlines using SearXNG's \`news\` category with same-day recency by default.
+
+**Parameters:**
+- \`query\` (optional): Optional topic refinement. Defaults to \`headlines\`
+- \`pageno\` (optional): Page number (default: 1)
+- \`language\` (optional): Language code like "en", "fr", "de"
+- \`max_results\` (optional): Maximum number of deduplicated headline results to return (default: 10)
+- \`engines\`, \`enabled_engines\`, \`disabled_engines\` (optional): Engine selection controls
+- \`response_mode\` (optional): \`normalized\` (default) or \`raw\`
+
+### 3. searxng_image_search
+Performs image-focused search using the \`images\` category.
+
+**Parameters:**
+- \`query\` (required): The image search query
+- \`pageno\` (optional): Page number (default: 1)
+- \`language\` (optional): Language code like "en", "fr", "de"
+- \`time_range\` (optional): Filter by time - "day", "month", or "year"
+- \`max_results\` (optional): Maximum number of deduplicated image results to return (default: 10)
+- \`image_proxy\` (optional): Proxy image results through SearXNG
+- \`engines\`, \`enabled_engines\`, \`disabled_engines\` (optional): Engine selection controls
+- \`response_mode\` (optional): \`normalized\` (default) or \`raw\`
+
+### 4. searxng_video_search
+Performs video-focused search using the \`videos\` category.
+
+**Parameters:**
+- \`query\` (required): The video search query
+- \`pageno\` (optional): Page number (default: 1)
+- \`language\` (optional): Language code like "en", "fr", "de"
+- \`time_range\` (optional): Filter by time - "day", "month", or "year"
+- \`max_results\` (optional): Maximum number of deduplicated video results to return (default: 10)
+- \`engines\`, \`enabled_engines\`, \`disabled_engines\` (optional): Engine selection controls
+- \`response_mode\` (optional): \`normalized\` (default) or \`raw\`
+
+### 5. searxng_search_and_read
+Searches first, then reads the top result pages into Markdown snippets.
+
+**Parameters:**
+- \`query\` (required): The search query string
+- \`pageno\` (optional): Page number (default: 1)
+- \`categories\`, \`engines\` (optional): Restrict the search scope
+- \`time_range\` (optional): Filter by time - "day", "month", or "year"
+- \`language\` (optional): Language code like "en", "fr", "de"
+- \`max_results\` (optional): How many top hits to fetch and read (default: 3, max: 5)
+- \`max_content_length\` (optional): Maximum characters to read per page (default: 4000)
+- \`response_mode\` (optional): \`normalized\` (default) or \`raw\` for the nested search payload
+
+${isWebUrlReadEnabled() ? `### 6. web_url_read
 Reads and converts web page content to Markdown format.
 
 **Parameters:**
 - \`url\` (required): The URL to fetch and convert
+` : `### 6. web_url_read
+Disabled by default. Set \`ENABLE_WEB_URL_READ=true\` to expose direct arbitrary URL reads for trusted deployments.
+`}
+
+## Available Prompts
+
+- \`search\`: General web search prompt that steers the client toward \`searxng_web_search\`
+- \`headlines\`: News-headlines prompt that steers the client toward \`searxng_news_headlines\`
+- \`images\`: Image-search prompt that steers the client toward \`searxng_image_search\`
+- \`videos\`: Video-search prompt that steers the client toward \`searxng_video_search\`
+- \`search-and-read\`: Search-and-read prompt that steers the client toward \`searxng_search_and_read\`
 
 ## Configuration
 
@@ -63,10 +134,12 @@ Reads and converts web page content to Markdown format.
 - \`SEARXNG_URL\`: URL of your SearXNG instance (e.g., http://localhost:8080)
 
 ### Optional Environment Variables
+- \`MCP_SERVER_NAME\`: Display name advertised to MCP clients and returned by server metadata
 - \`AUTH_USERNAME\` & \`AUTH_PASSWORD\`: Basic authentication for SearXNG
 - \`HTTP_PROXY\` / \`HTTPS_PROXY\`: Proxy server configuration
 - \`NO_PROXY\` / \`no_proxy\`: Comma-separated list of hosts to bypass proxy
 - \`MCP_HTTP_PORT\`: Enable HTTP transport on specified port
+- \`ENABLE_WEB_URL_READ\`: Set to \`true\` to expose the direct \`web_url_read\` tool
 
 ## Transport Modes
 
@@ -91,11 +164,14 @@ Tool: searxng_web_search
 Args: {"query": "latest AI developments", "time_range": "day"}
 \`\`\`
 
-### Read a specific article
+${isWebUrlReadEnabled() ? `### Read a specific article
 \`\`\`
 Tool: web_url_read  
 Args: {"url": "https://example.com/article"}
 \`\`\`
+` : `### Direct article reads
+Enable \`ENABLE_WEB_URL_READ=true\` to use the direct \`web_url_read\` tool in trusted deployments.
+`}
 
 ## Troubleshooting
 

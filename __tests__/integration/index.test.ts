@@ -10,13 +10,18 @@ import { strict as assert } from 'node:assert';
 import { 
   packageVersion, 
   isWebUrlReadArgs,
-  createMcpServer
+  createMcpServer,
+  summarizeSearchAndReadBundle,
 } from '../../src/index.js';
-import { isSearXNGWebSearchArgs } from '../../src/types.js';
+import { isSearXNGMediaSearchArgs, isSearXNGNewsHeadlinesArgs, isSearXNGWebSearchArgs, isSearchAndReadArgs } from '../../src/types.js';
 import { createConfigResource, createHelpResource } from '../../src/resources.js';
+import { buildPromptMessage, listPromptDefinitions } from '../../src/prompts.js';
 import { testFunction, createTestResults, printTestSummary } from '../helpers/test-utils.js';
+import { EnvManager } from '../helpers/env-utils.js';
+import { getAvailableToolNames, isWebUrlReadEnabled } from '../../src/tool-access.js';
 
 const results = createTestResults();
+const envManager = new EnvManager();
 
 async function runTests() {
   console.log('🧪 Integration Testing: index.ts\n');
@@ -91,6 +96,52 @@ async function runTests() {
     assert.equal(paginationOptions.readHeadings, true);
   }, results);
 
+  await testFunction('search_and_read summary includes grounded excerpts', () => {
+    const search = {
+      response_mode: 'normalized',
+      query: 'Carpocrates',
+      language: 'en',
+      pageno: 1,
+      safesearch: 2,
+      categories: [],
+      engines: [],
+      total_results: 2,
+      returned_results: 2,
+      answer_summary: 'Carpocrates was a 2nd-century Gnostic teacher.',
+      results: [],
+      answers: [],
+      corrections: [],
+      suggestions: [],
+      infoboxes: [],
+      metadata: {},
+    };
+
+    const summary = summarizeSearchAndReadBundle('Carpocrates', search, [
+      {
+        index: 1,
+        title: 'Carpocrates - Encyclopaedia',
+        url: 'https://example.com/carpocrates',
+        score: 0.9,
+        status: 'ok',
+        content: '# Carpocrates\n\nCarpocrates was a 2nd-century Alexandrian thinker associated with early Gnostic movements.'
+      },
+      {
+        index: 2,
+        title: 'Carpocrates article',
+        url: 'https://example.com/carpocrates-2',
+        score: 0.8,
+        status: 'error',
+        error: 'Timeout while reading page'
+      }
+    ]);
+
+    assert.ok(summary.includes('Answer: Carpocrates was a 2nd-century Gnostic teacher.'));
+    assert.ok(summary.includes('1. Carpocrates - Encyclopaedia'));
+    assert.ok(summary.includes('https://example.com/carpocrates'));
+    assert.ok(summary.includes('Carpocrates was a 2nd-century Alexandrian thinker'));
+    assert.ok(summary.includes('Read error: Timeout while reading page'));
+  }, results);
+
   await testFunction('Read resource handler - config resource', async () => {
     const configUri = "config://server-config";
     const configContent = createConfigResource();
@@ -153,12 +204,43 @@ async function runTests() {
   await testFunction('Tool arguments validation - search tool', () => {
     // Valid cases
     assert.ok(isSearXNGWebSearchArgs({ query: 'test search', language: 'en' }));
-    assert.ok(isSearXNGWebSearchArgs({ query: 'test', pageno: 1, time_range: 'day' }));
+    assert.ok(isSearXNGWebSearchArgs({
+      query: 'test',
+      pageno: 1,
+      categories: ['images'],
+      engines: ['wikipedia'],
+      time_range: 'day',
+      results_on_new_tab: true,
+      image_proxy: false,
+      autocomplete: 'wikipedia',
+      enabled_plugins: ['Hash_plugin'],
+      disabled_plugins: ['Tor_check_plugin'],
+      enabled_engines: ['duckduckgo'],
+      disabled_engines: ['bing'],
+      response_mode: 'raw',
+    }));
     
     // Invalid cases
     assert.ok(!isSearXNGWebSearchArgs({ notQuery: 'invalid' }));
     assert.ok(!isSearXNGWebSearchArgs(null));
     assert.ok(!isSearXNGWebSearchArgs({}));
+    assert.ok(!isSearXNGWebSearchArgs({ query: 'test', categories: 'images' }));
+    assert.ok(!isSearXNGWebSearchArgs({ query: 'test', results_on_new_tab: 1 }));
+    assert.ok(!isSearXNGWebSearchArgs({ query: 'test', safesearch: 2 }));
+    assert.ok(!isSearXNGWebSearchArgs({ query: 'test', autocomplete: 'invalid-provider' }));
+    assert.ok(!isSearXNGWebSearchArgs({ query: 'test', response_mode: 'verbose' }));
+  }, results);
+
+  await testFunction('Tool arguments validation - dedicated wrapper tools', () => {
+    assert.ok(isSearXNGNewsHeadlinesArgs({}));
+    assert.ok(isSearXNGNewsHeadlinesArgs({ query: 'ai', language: 'en', max_results: 5, response_mode: 'normalized' }));
+    assert.ok(!isSearXNGNewsHeadlinesArgs({ query: 123 }));
+    assert.ok(!isSearXNGNewsHeadlinesArgs({ max_results: 0 }));
+
+    assert.ok(isSearchAndReadArgs({ query: 'test', max_results: 2, max_content_length: 1000, response_mode: 'raw' }));
+    assert.ok(!isSearchAndReadArgs({ query: 'test', max_results: 0 }));
+    assert.ok(isSearXNGMediaSearchArgs({ query: 'test', time_range: 'month', max_results: 5 }));
+    assert.ok(!isSearXNGMediaSearchArgs({ query: 'test', time_range: 'week' }));
   }, results);
 
   await testFunction('Tool arguments validation - URL read tool', () => {
@@ -200,6 +282,48 @@ async function runTests() {
     const server2 = createMcpServer();
     assert.notEqual(server1, server2, 'factory should return distinct objects');
     assert.notEqual(server1.server, server2.server, 'underlying servers should differ');
+  }, results);
+
+  await testFunction('web_url_read is disabled by default', () => {
+    envManager.delete('ENABLE_WEB_URL_READ');
+
+    assert.equal(isWebUrlReadEnabled(), false);
+    assert.ok(!getAvailableToolNames().includes('web_url_read'));
+
+    const config = JSON.parse(createConfigResource());
+    assert.ok(!config.capabilities.tools.includes('web_url_read'));
+
+    const help = createHelpResource();
+    assert.ok(help.includes('Disabled by default'));
+
+    envManager.restore();
+  }, results);
+
+  await testFunction('web_url_read can be enabled explicitly', () => {
+    envManager.set('ENABLE_WEB_URL_READ', 'true');
+
+    assert.equal(isWebUrlReadEnabled(), true);
+    assert.ok(getAvailableToolNames().includes('web_url_read'));
+
+    const config = JSON.parse(createConfigResource());
+    assert.ok(config.capabilities.tools.includes('web_url_read'));
+
+    const help = createHelpResource();
+    assert.ok(help.includes('Reads and converts web page content'));
+
+    envManager.restore();
+  }, results);
+
+  await testFunction('Prompt definitions and prompt builder are wired', () => {
+    const prompts = listPromptDefinitions();
+    assert.ok(prompts.some((prompt) => prompt.name === 'search'));
+    assert.ok(prompts.some((prompt) => prompt.name === 'headlines'));
+
+    const searchPrompt = buildPromptMessage('search', { query: 'test query' });
+    assert.ok(searchPrompt.messages[0].content.text.includes('searxng_web_search'));
+
+    const headlinesPrompt = buildPromptMessage('headlines', { topic: 'AI' });
+    assert.ok(headlinesPrompt.messages[0].content.text.includes('searxng_news_headlines'));
   }, results);
 
   printTestSummary(results, 'Main Server Integration');

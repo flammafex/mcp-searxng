@@ -1,10 +1,10 @@
 {
     "name": "mcp-searxng",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "mcpName": "io.github.ihor-sokoliuk/mcp-searxng",
     "description": "MCP server for SearXNG integration",
     "license": "MIT",
-    "author": "Ihor Sokoliuk (https://github.com/ihor-sokoliuk)",
+    "author": "sibyl",
     "homepage": "https://github.com/ihor-sokoliuk/mcp-searxng",
     "bugs": "https://github.com/ihor-sokoliuk/mcp-searxng/issues",
     "repository": {

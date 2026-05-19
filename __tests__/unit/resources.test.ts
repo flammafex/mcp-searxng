@@ -33,9 +33,19 @@ async function runTests() {
     const parsed = JSON.parse(config);
     
     // Check that config includes environment information
+    assert.equal(parsed.serverInfo.name, 'mcp-searxng');
     assert.ok(parsed.environment);
     assert.ok(parsed.environment.searxngUrl || parsed.environment.hasOwnProperty('searxngUrl'));
     assert.ok(parsed.environment.currentLogLevel || parsed.environment.hasOwnProperty('currentLogLevel'));
+  }, results);
+
+  await testFunction('createConfigResource uses MCP_SERVER_NAME override', () => {
+    envManager.set('MCP_SERVER_NAME', 'Acme Search');
+
+    const config = JSON.parse(createConfigResource());
+    assert.equal(config.serverInfo.name, 'Acme Search');
+
+    envManager.restore();
   }, results);
 
   await testFunction('createHelpResource returns markdown string', () => {

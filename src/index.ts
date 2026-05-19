@@ -4,23 +4,42 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CallToolRequestSchema,
+  type CallToolResult,
   ListToolsRequestSchema,
   SetLevelRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
   ReadResourceRequestSchema,
+  ListPromptsRequestSchema,
+  GetPromptRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 
 // Import modularized functionality
-import { WEB_SEARCH_TOOL, READ_URL_TOOL, isSearXNGWebSearchArgs } from "./types.js";
+import {
+  isSearXNGWebSearchArgs,
+  isSearXNGNewsHeadlinesArgs,
+  isSearXNGMediaSearchArgs,
+  isSearchAndReadArgs,
+} from "./types.js";
 import { logMessage, setLogLevel, getCurrentLogLevel } from "./logging.js";
-import { performWebSearch } from "./search.js";
+import {
+  buildSearchResponse,
+  executeWebSearch,
+  formatSearchResults,
+  limitSearchResponse,
+  performWebSearch,
+  summarizeSearchResponse,
+} from "./search.js";
 import { fetchAndConvertToMarkdown } from "./url-reader.js";
 import { createConfigResource, createHelpResource } from "./resources.js";
 import { createHttpServer } from "./http-server.js";
+import { getServerName } from "./server-info.js";
+import { buildPromptMessage, listPromptDefinitions } from "./prompts.js";
+import { SearchToolResponse } from "./types.js";
+import { getAvailableTools, isWebUrlReadEnabled } from "./tool-access.js";
 
 // Use a static version string that will be updated by the version script
-const packageVersion = "1.0.3";
+const packageVersion = "1.0.4";
 
 // Export the version for use in other modules
 export { packageVersion };
@@ -69,6 +88,68 @@ export function isWebUrlReadArgs(args: unknown): args is {
   return true;
 }
 
+type SearchAndReadEntry =
+  | {
+      index: number;
+      title: string;
+      url: string;
+      score: number;
+      status: "ok";
+      content: string;
+    }
+  | {
+      index: number;
+      title: string;
+      url: string;
+      score: number;
+      status: "error";
+      error: string;
+    };
+
+function snippetFromMarkdown(content: string, maxLength = 280): string {
+  const singleLine = content.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= maxLength) {
+    return singleLine;
+  }
+  return `${singleLine.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+export function summarizeSearchAndReadBundle(
+  query: string,
+  search: SearchToolResponse,
+  reads: SearchAndReadEntry[],
+): string {
+  const lines: string[] = [];
+
+  if (search.response_mode === "normalized" && search.answer_summary) {
+    lines.push(`Answer: ${search.answer_summary}`, "");
+  }
+
+  if (reads.length === 0) {
+    return lines.length > 0 ? lines.join("\n").trim() : `No readable results found for "${query}".`;
+  }
+
+  lines.push(`Top read results for "${query}":`, "");
+
+  for (const read of reads) {
+    lines.push(`${read.index}. ${read.title}`);
+    lines.push(read.url);
+
+    if (read.status === "ok") {
+      const excerpt = snippetFromMarkdown(read.content);
+      if (excerpt) {
+        lines.push(excerpt);
+      }
+    } else {
+      lines.push(`Read error: ${read.error}`);
+    }
+
+    lines.push("");
+  }
+
+  return lines.join("\n").trim();
+}
+
 /**
  * Creates and configures a new McpServer with all handlers registered.
  * Called once per HTTP session, or once for STDIO mode.
@@ -76,12 +157,15 @@ export function isWebUrlReadArgs(args: unknown): args is {
 export function createMcpServer(): McpServer {
   const mcpServer = new McpServer(
     {
-      name: "ihor-sokoliuk/mcp-searxng",
+      name: getServerName(),
       version: packageVersion,
     },
     {
       capabilities: {
         logging: {},
+        prompts: {
+          listChanged: false,
+        },
         resources: {},
         tools: {},
       },
@@ -90,12 +174,40 @@ export function createMcpServer(): McpServer {
 
   const server = mcpServer.server;
 
+  const createStructuredToolResult = (payload: object, summary: string): CallToolResult => ({
+    content: [
+      {
+        type: "text",
+        text: summary,
+      },
+    ],
+    structuredContent: payload as Record<string, unknown>,
+  });
+
   // List tools handler
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     logMessage(mcpServer, "debug", "Handling list_tools request");
     return {
-      tools: [WEB_SEARCH_TOOL, READ_URL_TOOL],
+      tools: getAvailableTools(),
     };
+  });
+
+  server.setRequestHandler(ListPromptsRequestSchema, async () => {
+    logMessage(mcpServer, "debug", "Handling list_prompts request");
+    return {
+      prompts: listPromptDefinitions().map((prompt) => ({
+        name: prompt.name,
+        title: prompt.title,
+        description: prompt.description,
+        arguments: prompt.arguments,
+      })),
+    };
+  });
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    const { name, arguments: args } = request.params;
+    logMessage(mcpServer, "debug", `Handling get_prompt request: ${name}`);
+    return buildPromptMessage(name, args);
   });
 
   // Call tool handler
@@ -109,24 +221,126 @@ export function createMcpServer(): McpServer {
           throw new Error("Invalid arguments for web search");
         }
 
-        const result = await performWebSearch(
-          mcpServer,
-          args.query,
-          args.pageno,
-          args.time_range,
-          args.language,
-          args.safesearch
+        const result = await performWebSearch(mcpServer, args);
+
+        return createStructuredToolResult(result, summarizeSearchResponse(result));
+      } else if (name === "searxng_news_headlines") {
+        if (!isSearXNGNewsHeadlinesArgs(args)) {
+          throw new Error("Invalid arguments for news headlines");
+        }
+
+        const execution = await executeWebSearch(mcpServer, {
+          ...args,
+          query: args.query || "headlines",
+          categories: ["news"],
+          time_range: "day",
+        });
+        const result = buildSearchResponse(
+          execution,
+          {
+            ...args,
+            query: args.query || "headlines",
+            categories: ["news"],
+            time_range: "day",
+          },
+          { maxResults: args.max_results ?? 10 },
         );
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: result,
-            },
-          ],
-        };
+        return createStructuredToolResult(result, summarizeSearchResponse(result));
+      } else if (name === "searxng_image_search") {
+        if (!isSearXNGMediaSearchArgs(args)) {
+          throw new Error("Invalid arguments for image search");
+        }
+
+        const execution = await executeWebSearch(mcpServer, {
+          ...args,
+          categories: ["images"],
+        });
+        const result = buildSearchResponse(
+          execution,
+          {
+            ...args,
+            categories: ["images"],
+          },
+          { maxResults: args.max_results ?? 10 },
+        );
+
+        return createStructuredToolResult(result, summarizeSearchResponse(result));
+      } else if (name === "searxng_video_search") {
+        if (!isSearXNGMediaSearchArgs(args)) {
+          throw new Error("Invalid arguments for video search");
+        }
+
+        const execution = await executeWebSearch(mcpServer, {
+          ...args,
+          categories: ["videos"],
+        });
+        const result = buildSearchResponse(
+          execution,
+          {
+            ...args,
+            categories: ["videos"],
+          },
+          { maxResults: args.max_results ?? 10 },
+        );
+
+        return createStructuredToolResult(result, summarizeSearchResponse(result));
+      } else if (name === "searxng_search_and_read") {
+        if (!isSearchAndReadArgs(args)) {
+          throw new Error("Invalid arguments for search and read");
+        }
+
+        const maxResults = Math.min(args.max_results ?? 3, 5);
+        const maxContentLength = args.max_content_length ?? 4000;
+        const execution = await executeWebSearch(mcpServer, args);
+        const search = limitSearchResponse(buildSearchResponse(execution, args), maxResults);
+        const selectedResults = execution.normalized.results.slice(0, maxResults);
+        const reads: SearchAndReadEntry[] = await Promise.all(
+          selectedResults.map(async (result, index) => {
+            try {
+              const content = await fetchAndConvertToMarkdown(
+                mcpServer,
+                result.url,
+                10000,
+                { maxLength: maxContentLength }
+              );
+              return {
+                index: index + 1,
+                title: result.title,
+                url: result.url,
+                score: result.score,
+                status: "ok" as const,
+                content,
+              };
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              return {
+                index: index + 1,
+                title: result.title,
+                url: result.url,
+                score: result.score,
+                status: "error" as const,
+                error: message,
+              };
+            }
+          })
+        );
+        return createStructuredToolResult(
+          {
+            query: args.query,
+            response_mode: args.response_mode ?? "normalized",
+            max_results: maxResults,
+            max_content_length: maxContentLength,
+            search,
+            reads,
+          },
+          summarizeSearchAndReadBundle(args.query, search, reads),
+        );
       } else if (name === "web_url_read") {
+        if (!isWebUrlReadEnabled()) {
+          throw new Error("Tool disabled: web_url_read is not available unless ENABLE_WEB_URL_READ=true.");
+        }
+
         if (!isWebUrlReadArgs(args)) {
           throw new Error("Invalid arguments for URL reading");
         }

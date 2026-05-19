@@ -7,7 +7,7 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { isSearXNGWebSearchArgs } from '../../src/types.js';
+import { isSearXNGNewsHeadlinesArgs, isSearXNGWebSearchArgs, isSearchAndReadArgs } from '../../src/types.js';
 import { isWebUrlReadArgs } from '../../src/index.js';
 import { testFunction, createTestResults, printTestSummary } from '../helpers/test-utils.js';
 
@@ -29,6 +29,16 @@ async function runTests() {
     assert.equal(isSearXNGWebSearchArgs('string'), false);
     assert.equal(isSearXNGWebSearchArgs(123), false);
     assert.equal(isSearXNGWebSearchArgs({}), false);
+  }, results);
+
+  await testFunction('headline and search-and-read type guards', () => {
+    assert.equal(isSearXNGNewsHeadlinesArgs({}), true);
+    assert.equal(isSearXNGNewsHeadlinesArgs({ query: 'technology', language: 'en', max_results: 5 }), true);
+    assert.equal(isSearXNGNewsHeadlinesArgs({ query: 1 }), false);
+    assert.equal(isSearXNGNewsHeadlinesArgs({ max_results: 0 }), false);
+    assert.equal(isSearchAndReadArgs({ query: 'test', max_results: 3, max_content_length: 1200 }), true);
+    assert.equal(isSearchAndReadArgs({ query: 'test', max_results: 0 }), false);
+    assert.equal(isSearchAndReadArgs({ query: 'test', max_content_length: 0 }), false);
   }, results);
 
   await testFunction('isWebUrlReadArgs type guard - basic valid cases', () => {

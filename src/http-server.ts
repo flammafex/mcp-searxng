@@ -12,6 +12,7 @@ import {
   isRequestAuthorized,
   validateHttpSecurityConfig,
 } from "./http-security.js";
+import { getServerName } from "./server-info.js";
 
 interface Session {
   transport: StreamableHTTPServerTransport;
@@ -202,7 +203,7 @@ export async function createHttpServer(
   app.get('/health', (_req, res) => {
     res.json({ 
       status: 'healthy',
-      server: 'ihor-sokoliuk/mcp-searxng',
+      server: getServerName(),
       version: packageVersion,
       transport: 'http'
     });

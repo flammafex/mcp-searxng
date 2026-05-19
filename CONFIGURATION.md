@@ -7,6 +7,8 @@ All environment variables for `mcp-searxng`, organized by concern. All variables
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `SEARXNG_URL` | Yes | — | URL of your SearXNG instance. Format: `<protocol>://<hostname>[:<port>]` (e.g. `http://localhost:8080`) |
+| `MCP_SERVER_NAME` | No | `mcp-searxng` | Display name advertised to MCP clients and exposed in server metadata |
+| `ENABLE_WEB_URL_READ` | No | `false` | Expose the direct `web_url_read` tool for trusted deployments |
 
 ## Authentication
 
@@ -20,7 +22,7 @@ All environment variables for `mcp-searxng`, organized by concern. All variables
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `USER_AGENT` | No | — | Global User-Agent header for all outgoing requests (e.g. `MyBot/1.0`) |
-| `URL_READER_USER_AGENT` | No | — | User-Agent for `web_url_read` only — overrides `USER_AGENT` for URL reads |
+| `URL_READER_USER_AGENT` | No | — | User-Agent for internal URL reads and `web_url_read` when enabled — overrides `USER_AGENT` for URL reads |
 
 ## Proxy
 
@@ -30,7 +32,7 @@ Interface-specific proxies take priority over global proxies for their respectiv
 |---|---|---|---|
 | `HTTP_PROXY` / `HTTPS_PROXY` | No | — | Global proxy for all traffic. Format: `http://[user:pass@]host:port` |
 | `SEARCH_HTTP_PROXY` / `SEARCH_HTTPS_PROXY` | No | — | Proxy for `searxng_web_search` only |
-| `URL_READER_HTTP_PROXY` / `URL_READER_HTTPS_PROXY` | No | — | Proxy for `web_url_read` only |
+| `URL_READER_HTTP_PROXY` / `URL_READER_HTTPS_PROXY` | No | — | Proxy for internal URL reads and `web_url_read` when enabled |
 | `NO_PROXY` | No | — | Comma-separated bypass list (e.g. `localhost,.internal,example.com`) |
 
 ## HTTP Transport
@@ -55,7 +57,7 @@ Opt-in security layer for when you expose the HTTP transport on a network. Defau
 | `MCP_HTTP_AUTH_TOKEN` | No | — | Required bearer token for all HTTP requests in hardened mode |
 | `MCP_HTTP_ALLOWED_ORIGINS` | No | — | Comma-separated CORS origin allowlist (e.g. `https://app.example.com`) |
 | `MCP_HTTP_ALLOWED_HOSTS` | No | — | Comma-separated DNS rebinding protection allowlist override |
-| `MCP_HTTP_ALLOW_PRIVATE_URLS` | No | `false` | Allow `web_url_read` to fetch internal/private URLs in hardened mode |
+| `MCP_HTTP_ALLOW_PRIVATE_URLS` | No | `false` | Allow internal URL reads and `web_url_read` to fetch internal/private URLs in hardened mode |
 | `MCP_HTTP_EXPOSE_FULL_CONFIG` | No | `false` | Expose full config details in `/health` response (for debugging) |
 
 
@@ -71,6 +73,7 @@ Complete MCP client configuration with every variable. Mix and match as needed �
       "args": ["-y", "mcp-searxng"],
       "env": {
         "SEARXNG_URL": "YOUR_SEARXNG_INSTANCE_URL",
+        "ENABLE_WEB_URL_READ": "false",
         "AUTH_USERNAME": "your_username",
         "AUTH_PASSWORD": "your_password",
         "USER_AGENT": "MyBot/1.0",
