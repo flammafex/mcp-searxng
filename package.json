@@ -5,11 +5,11 @@
     "description": "MCP server for SearXNG integration",
     "license": "MIT",
     "author": "sibyl",
-    "homepage": "https://github.com/ihor-sokoliuk/mcp-searxng",
-    "bugs": "https://github.com/ihor-sokoliuk/mcp-searxng/issues",
+    "homepage": "https://git.carpocratian.org/sibyl/mcp-searxng",
+    "bugs": "https://git.carpocratian.org/sibyl/mcp-searxng/issues",
     "repository": {
         "type": "git",
-        "url": "https://github.com/ihor-sokoliuk/mcp-searxng"
+        "url": "https://git.carpocratian.org/sibyl/mcp-searxng.git"
     },
     "keywords": [
         "mcp",

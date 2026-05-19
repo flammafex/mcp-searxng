@@ -4,8 +4,7 @@
   "title": "SearXNG Search",
   "description": "MCP server for SearXNG — privacy-respecting web search with pagination, URL reading",
   "repository": {
-    "url": "https://github.com/ihor-sokoliuk/mcp-searxng",
-    "source": "github"
+    "url": "https://git.carpocratian.org/sibyl/mcp-searxng.git"
   },
   "version": "1.0.4",
   "packages": [

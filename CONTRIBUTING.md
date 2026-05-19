@@ -7,7 +7,7 @@ We welcome contributions! Follow these guidelines to get started.
 ```bash
 git clone https://github.com/YOUR_USERNAME/mcp-searxng.git
 cd mcp-searxng
-git remote add upstream https://github.com/ihor-sokoliuk/mcp-searxng.git
+git remote add upstream https://git.carpocratian.org/sibyl/mcp-searxng.git
 npm install
 ```
 
