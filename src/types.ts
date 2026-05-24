@@ -124,9 +124,13 @@ export interface SearXNGMediaSearchArgs {
   response_mode?: SearchResponseMode;
 }
 
-export interface SearchAndReadArgs extends SearXNGWebSearchArgs {
+export interface ResearchArgs extends SearXNGWebSearchArgs {
   max_results?: number;
+  max_chunks?: number;
+  max_chunks_per_source?: number;
   max_content_length?: number;
+  chunk_target_chars?: number;
+  chunk_overlap_chars?: number;
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -237,19 +241,49 @@ export function isSearXNGMediaSearchArgs(args: unknown): args is SearXNGMediaSea
   return hasValidSearchArgsShape(searchArgs);
 }
 
-export function isSearchAndReadArgs(args: unknown): args is SearchAndReadArgs {
+export function isResearchArgs(args: unknown): args is ResearchArgs {
   if (!isSearXNGWebSearchArgs(args)) {
     return false;
   }
 
   const searchArgs = args as unknown as Record<string, unknown>;
-  if (searchArgs.max_results !== undefined && (typeof searchArgs.max_results !== "number" || searchArgs.max_results < 1)) {
+  if (
+    searchArgs.max_results !== undefined &&
+    (typeof searchArgs.max_results !== "number" || searchArgs.max_results < 1 || searchArgs.max_results > 10)
+  ) {
+    return false;
+  }
+  if (
+    searchArgs.max_chunks !== undefined &&
+    (typeof searchArgs.max_chunks !== "number" || searchArgs.max_chunks < 1 || searchArgs.max_chunks > 30)
+  ) {
+    return false;
+  }
+  if (
+    searchArgs.max_chunks_per_source !== undefined &&
+    (typeof searchArgs.max_chunks_per_source !== "number" || searchArgs.max_chunks_per_source < 1)
+  ) {
     return false;
   }
   if (
     searchArgs.max_content_length !== undefined &&
     (typeof searchArgs.max_content_length !== "number" || searchArgs.max_content_length < 1)
   ) {
+    return false;
+  }
+  if (
+    searchArgs.chunk_target_chars !== undefined &&
+    (typeof searchArgs.chunk_target_chars !== "number" || searchArgs.chunk_target_chars < 200 || searchArgs.chunk_target_chars > 4000)
+  ) {
+    return false;
+  }
+  if (
+    searchArgs.chunk_overlap_chars !== undefined &&
+    (typeof searchArgs.chunk_overlap_chars !== "number" || searchArgs.chunk_overlap_chars < 0 || searchArgs.chunk_overlap_chars > 1000)
+  ) {
+    return false;
+  }
+  if (searchArgs.response_mode !== undefined && searchArgs.response_mode !== "normalized") {
     return false;
   }
 
@@ -525,9 +559,9 @@ export const VIDEO_SEARCH_TOOL: Tool = {
   },
 };
 
-export const SEARCH_AND_READ_TOOL: Tool = {
-  name: "searxng_search_and_read",
-  description: "Search with SearXNG, then fetch and convert the top result pages into Markdown snippets.",
+export const RESEARCH_TOOL: Tool = {
+  name: "searxng_research",
+  description: "Search with SearXNG, read selected result pages, and return a ranked structured evidence bundle.",
   annotations: {
     readOnlyHint: true,
     openWorldHint: true,
@@ -566,19 +600,43 @@ export const SEARCH_AND_READ_TOOL: Tool = {
       },
       max_results: {
         type: "number",
-        description: "How many top search results to fetch and read.",
-        default: 3,
+        description: "How many top search results to fetch and analyze (default: 5, max: 10).",
+        default: 5,
+        minimum: 1,
+        maximum: 10,
+      },
+      max_chunks: {
+        type: "number",
+        description: "Maximum ranked evidence chunks to return (default: 12, max: 30).",
+        default: 12,
+        minimum: 1,
+        maximum: 30,
+      },
+      max_chunks_per_source: {
+        type: "number",
+        description: "Maximum evidence chunks to return from a single source.",
+        default: 4,
+        minimum: 1,
       },
       max_content_length: {
         type: "number",
-        description: "Maximum number of characters to read from each fetched page.",
-        default: 4000,
+        description: "Maximum characters to read from each fetched page before chunking.",
+        default: 12000,
+        minimum: 1,
       },
-      response_mode: {
-        type: "string",
-        description: "Response format for the nested search result. `normalized` returns a rich stable schema. `raw` returns a near-upstream SearXNG payload wrapper.",
-        enum: ["normalized", "raw"],
-        default: "normalized",
+      chunk_target_chars: {
+        type: "number",
+        description: "Approximate target size for generated evidence chunks.",
+        default: 900,
+        minimum: 200,
+        maximum: 4000,
+      },
+      chunk_overlap_chars: {
+        type: "number",
+        description: "Characters of overlap when splitting long blocks.",
+        default: 150,
+        minimum: 0,
+        maximum: 1000,
       },
     },
     required: ["query"],

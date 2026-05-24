@@ -19,23 +19,21 @@ import {
   isSearXNGWebSearchArgs,
   isSearXNGNewsHeadlinesArgs,
   isSearXNGMediaSearchArgs,
-  isSearchAndReadArgs,
+  isResearchArgs,
 } from "./types.js";
 import { logMessage, setLogLevel, getCurrentLogLevel } from "./logging.js";
 import {
   buildSearchResponse,
   executeWebSearch,
-  formatSearchResults,
-  limitSearchResponse,
   performWebSearch,
   summarizeSearchResponse,
 } from "./search.js";
 import { fetchAndConvertToMarkdown } from "./url-reader.js";
+import { performResearch, summarizeResearchBundle } from "./research.js";
 import { createConfigResource, createHelpResource } from "./resources.js";
 import { createHttpServer } from "./http-server.js";
 import { getServerName } from "./server-info.js";
 import { buildPromptMessage, listPromptDefinitions } from "./prompts.js";
-import { SearchToolResponse } from "./types.js";
 import { getAvailableTools, isWebUrlReadEnabled } from "./tool-access.js";
 
 // Use a static version string that will be updated by the version script
@@ -88,67 +86,7 @@ export function isWebUrlReadArgs(args: unknown): args is {
   return true;
 }
 
-type SearchAndReadEntry =
-  | {
-      index: number;
-      title: string;
-      url: string;
-      score: number;
-      status: "ok";
-      content: string;
-    }
-  | {
-      index: number;
-      title: string;
-      url: string;
-      score: number;
-      status: "error";
-      error: string;
-    };
-
-function snippetFromMarkdown(content: string, maxLength = 280): string {
-  const singleLine = content.replace(/\s+/g, " ").trim();
-  if (singleLine.length <= maxLength) {
-    return singleLine;
-  }
-  return `${singleLine.slice(0, maxLength - 1).trimEnd()}…`;
-}
-
-export function summarizeSearchAndReadBundle(
-  query: string,
-  search: SearchToolResponse,
-  reads: SearchAndReadEntry[],
-): string {
-  const lines: string[] = [];
-
-  if (search.response_mode === "normalized" && search.answer_summary) {
-    lines.push(`Answer: ${search.answer_summary}`, "");
-  }
-
-  if (reads.length === 0) {
-    return lines.length > 0 ? lines.join("\n").trim() : `No readable results found for "${query}".`;
-  }
-
-  lines.push(`Top read results for "${query}":`, "");
-
-  for (const read of reads) {
-    lines.push(`${read.index}. ${read.title}`);
-    lines.push(read.url);
-
-    if (read.status === "ok") {
-      const excerpt = snippetFromMarkdown(read.content);
-      if (excerpt) {
-        lines.push(excerpt);
-      }
-    } else {
-      lines.push(`Read error: ${read.error}`);
-    }
-
-    lines.push("");
-  }
-
-  return lines.join("\n").trim();
-}
+export { summarizeResearchBundle } from "./research.js";
 
 /**
  * Creates and configures a new McpServer with all handlers registered.
@@ -285,57 +223,13 @@ export function createMcpServer(): McpServer {
         );
 
         return createStructuredToolResult(result, summarizeSearchResponse(result));
-      } else if (name === "searxng_search_and_read") {
-        if (!isSearchAndReadArgs(args)) {
-          throw new Error("Invalid arguments for search and read");
+      } else if (name === "searxng_research") {
+        if (!isResearchArgs(args)) {
+          throw new Error("Invalid arguments for research");
         }
 
-        const maxResults = Math.min(args.max_results ?? 3, 5);
-        const maxContentLength = args.max_content_length ?? 4000;
-        const execution = await executeWebSearch(mcpServer, args);
-        const search = limitSearchResponse(buildSearchResponse(execution, args), maxResults);
-        const selectedResults = execution.normalized.results.slice(0, maxResults);
-        const reads: SearchAndReadEntry[] = await Promise.all(
-          selectedResults.map(async (result, index) => {
-            try {
-              const content = await fetchAndConvertToMarkdown(
-                mcpServer,
-                result.url,
-                10000,
-                { maxLength: maxContentLength }
-              );
-              return {
-                index: index + 1,
-                title: result.title,
-                url: result.url,
-                score: result.score,
-                status: "ok" as const,
-                content,
-              };
-            } catch (error) {
-              const message = error instanceof Error ? error.message : String(error);
-              return {
-                index: index + 1,
-                title: result.title,
-                url: result.url,
-                score: result.score,
-                status: "error" as const,
-                error: message,
-              };
-            }
-          })
-        );
-        return createStructuredToolResult(
-          {
-            query: args.query,
-            response_mode: args.response_mode ?? "normalized",
-            max_results: maxResults,
-            max_content_length: maxContentLength,
-            search,
-            reads,
-          },
-          summarizeSearchAndReadBundle(args.query, search, reads),
-        );
+        const result = await performResearch(mcpServer, args);
+        return createStructuredToolResult(result, summarizeResearchBundle(result));
       } else if (name === "web_url_read") {
         if (!isWebUrlReadEnabled()) {
           throw new Error("Tool disabled: web_url_read is not available unless ENABLE_WEB_URL_READ=true.");

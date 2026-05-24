@@ -11,9 +11,9 @@ import {
   packageVersion, 
   isWebUrlReadArgs,
   createMcpServer,
-  summarizeSearchAndReadBundle,
+  summarizeResearchBundle,
 } from '../../src/index.js';
-import { isSearXNGMediaSearchArgs, isSearXNGNewsHeadlinesArgs, isSearXNGWebSearchArgs, isSearchAndReadArgs } from '../../src/types.js';
+import { isSearXNGMediaSearchArgs, isSearXNGNewsHeadlinesArgs, isSearXNGWebSearchArgs, isResearchArgs } from '../../src/types.js';
 import { createConfigResource, createHelpResource } from '../../src/resources.js';
 import { buildPromptMessage, listPromptDefinitions } from '../../src/prompts.js';
 import { testFunction, createTestResults, printTestSummary } from '../helpers/test-utils.js';
@@ -96,8 +96,63 @@ async function runTests() {
     assert.equal(paginationOptions.readHeadings, true);
   }, results);
 
-  await testFunction('search_and_read summary includes grounded excerpts', () => {
-    const search = {
+  await testFunction('research summary includes grounded evidence', () => {
+    const summary = summarizeResearchBundle({
+      response_mode: 'evidence',
+      query: 'Carpocrates',
+      max_results: 5,
+      max_chunks: 12,
+      max_chunks_per_source: 4,
+      sources: [
+        {
+          index: 1,
+          title: 'Carpocrates - Encyclopaedia',
+          url: 'https://example.com/carpocrates',
+          score: 0.9,
+          source: 'example.com',
+          read_status: 'ok',
+          chunks_total: 1,
+        },
+        {
+          index: 2,
+          title: 'Carpocrates article',
+          url: 'https://example.com/carpocrates-2',
+          score: 0.8,
+          source: 'example.com',
+          read_status: 'error',
+          error: 'Timeout while reading page',
+          chunks_total: 0,
+        },
+      ],
+      evidence: [
+        {
+          source_index: 1,
+          title: 'Carpocrates - Encyclopaedia',
+          url: 'https://example.com/carpocrates',
+          chunk_index: 1,
+          score: 3.5,
+          text: 'Carpocrates was a 2nd-century Alexandrian thinker associated with early Gnostic movements.',
+          matched_terms: ['carpocrates'],
+          term_coverage: 1,
+        },
+      ],
+      errors: [
+        {
+          source_index: 2,
+          title: 'Carpocrates article',
+          url: 'https://example.com/carpocrates-2',
+          error: 'Timeout while reading page',
+        },
+      ],
+      metadata: {
+        chunk_target_chars: 900,
+        chunk_overlap_chars: 150,
+        max_content_length: 12000,
+        sources_read: 1,
+        sources_failed: 1,
+        chunks_considered: 1,
+      },
+      search: {
       response_mode: 'normalized',
       query: 'Carpocrates',
       language: 'en',
@@ -114,32 +169,14 @@ async function runTests() {
       suggestions: [],
       infoboxes: [],
       metadata: {},
-    };
-
-    const summary = summarizeSearchAndReadBundle('Carpocrates', search, [
-      {
-        index: 1,
-        title: 'Carpocrates - Encyclopaedia',
-        url: 'https://example.com/carpocrates',
-        score: 0.9,
-        status: 'ok',
-        content: '# Carpocrates\n\nCarpocrates was a 2nd-century Alexandrian thinker associated with early Gnostic movements.'
       },
-      {
-        index: 2,
-        title: 'Carpocrates article',
-        url: 'https://example.com/carpocrates-2',
-        score: 0.8,
-        status: 'error',
-        error: 'Timeout while reading page'
-      }
-    ]);
+    });
 
-    assert.ok(summary.includes('Answer: Carpocrates was a 2nd-century Gnostic teacher.'));
-    assert.ok(summary.includes('1. Carpocrates - Encyclopaedia'));
+    assert.ok(summary.includes('Research evidence for "Carpocrates": 1 chunk(s) from 1 source(s).'));
+    assert.ok(summary.includes('Top evidence:'));
     assert.ok(summary.includes('https://example.com/carpocrates'));
     assert.ok(summary.includes('Carpocrates was a 2nd-century Alexandrian thinker'));
-    assert.ok(summary.includes('Read error: Timeout while reading page'));
+    assert.ok(summary.includes('1 source read(s) failed.'));
   }, results);
 
   await testFunction('Read resource handler - config resource', async () => {
@@ -237,8 +274,9 @@ async function runTests() {
     assert.ok(!isSearXNGNewsHeadlinesArgs({ query: 123 }));
     assert.ok(!isSearXNGNewsHeadlinesArgs({ max_results: 0 }));
 
-    assert.ok(isSearchAndReadArgs({ query: 'test', max_results: 2, max_content_length: 1000, response_mode: 'raw' }));
-    assert.ok(!isSearchAndReadArgs({ query: 'test', max_results: 0 }));
+    assert.ok(isResearchArgs({ query: 'test', max_results: 2, max_content_length: 1000, max_chunks: 10 }));
+    assert.ok(!isResearchArgs({ query: 'test', max_results: 0 }));
+    assert.ok(!isResearchArgs({ query: 'test', response_mode: 'raw' }));
     assert.ok(isSearXNGMediaSearchArgs({ query: 'test', time_range: 'month', max_results: 5 }));
     assert.ok(!isSearXNGMediaSearchArgs({ query: 'test', time_range: 'week' }));
   }, results);
@@ -318,12 +356,16 @@ async function runTests() {
     const prompts = listPromptDefinitions();
     assert.ok(prompts.some((prompt) => prompt.name === 'search'));
     assert.ok(prompts.some((prompt) => prompt.name === 'headlines'));
+    assert.ok(prompts.some((prompt) => prompt.name === 'research'));
 
     const searchPrompt = buildPromptMessage('search', { query: 'test query' });
     assert.ok(searchPrompt.messages[0].content.text.includes('searxng_web_search'));
 
     const headlinesPrompt = buildPromptMessage('headlines', { topic: 'AI' });
     assert.ok(headlinesPrompt.messages[0].content.text.includes('searxng_news_headlines'));
+
+    const researchPrompt = buildPromptMessage('research', { query: 'test query' });
+    assert.ok(researchPrompt.messages[0].content.text.includes('searxng_research'));
   }, results);
 
   printTestSummary(results, 'Main Server Integration');

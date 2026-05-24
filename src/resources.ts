@@ -98,8 +98,8 @@ Performs video-focused search using the \`videos\` category.
 - \`engines\`, \`enabled_engines\`, \`disabled_engines\` (optional): Engine selection controls
 - \`response_mode\` (optional): \`normalized\` (default) or \`raw\`
 
-### 5. searxng_search_and_read
-Searches first, then reads the top result pages into Markdown snippets.
+### 5. searxng_research
+Searches first, reads selected result pages, chunks the page Markdown, and returns ranked source evidence.
 
 **Parameters:**
 - \`query\` (required): The search query string
@@ -107,9 +107,11 @@ Searches first, then reads the top result pages into Markdown snippets.
 - \`categories\`, \`engines\` (optional): Restrict the search scope
 - \`time_range\` (optional): Filter by time - "day", "month", or "year"
 - \`language\` (optional): Language code like "en", "fr", "de"
-- \`max_results\` (optional): How many top hits to fetch and read (default: 3, max: 5)
-- \`max_content_length\` (optional): Maximum characters to read per page (default: 4000)
-- \`response_mode\` (optional): \`normalized\` (default) or \`raw\` for the nested search payload
+- \`max_results\` (optional): How many top hits to fetch and analyze (default: 5, max: 10)
+- \`max_chunks\` (optional): Maximum ranked evidence chunks to return (default: 12, max: 30)
+- \`max_chunks_per_source\` (optional): Maximum evidence chunks per source (default: 4)
+- \`max_content_length\` (optional): Maximum characters to read per page before chunking (default: 12000)
+- \`chunk_target_chars\` / \`chunk_overlap_chars\` (optional): Evidence chunk sizing controls
 
 ${isWebUrlReadEnabled() ? `### 6. web_url_read
 Reads and converts web page content to Markdown format.
@@ -126,7 +128,7 @@ Disabled by default. Set \`ENABLE_WEB_URL_READ=true\` to expose direct arbitrary
 - \`headlines\`: News-headlines prompt that steers the client toward \`searxng_news_headlines\`
 - \`images\`: Image-search prompt that steers the client toward \`searxng_image_search\`
 - \`videos\`: Video-search prompt that steers the client toward \`searxng_video_search\`
-- \`search-and-read\`: Search-and-read prompt that steers the client toward \`searxng_search_and_read\`
+- \`research\`: Source-evidence prompt that steers the client toward \`searxng_research\`
 
 ## Configuration
 

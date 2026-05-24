@@ -61,13 +61,13 @@ const PROMPTS: PromptDefinition[] = [
     ],
   },
   {
-    name: "search-and-read",
-    title: "Search And Read",
-    description: "Search first, then read the top result pages.",
+    name: "research",
+    title: "Research",
+    description: "Search, read, and return ranked source evidence.",
     arguments: [
       {
         name: "query",
-        description: "Search query to investigate.",
+        description: "Research query to investigate.",
         required: true,
       },
     ],
@@ -162,18 +162,18 @@ export function buildPromptMessage(name: string, args?: Record<string, string>) 
         ],
       };
     }
-    case "search-and-read": {
+    case "research": {
       const query = requireStringArg(args, "query");
       return {
-        description: "Use SearXNG to search and then read the top results.",
+        description: "Use SearXNG to retrieve ranked source evidence.",
         messages: [
           {
             role: "user" as const,
             content: {
               type: "text" as const,
               text:
-                `Use the \`searxng_search_and_read\` tool for this query: "${query}". ` +
-                `Summarize the retrieved pages and cite the most relevant URLs from the results.`,
+                `Use the \`searxng_research\` tool for this query: "${query}". ` +
+                `Answer from the returned evidence and cite the relevant URLs.`,
             },
           },
         ],

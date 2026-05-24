@@ -10,7 +10,7 @@ Repository: `https://git.carpocratian.org/sibyl/mcp-searxng.git`
 
 - Exposes SearXNG-backed search tools over MCP
 - Returns normalized structured search results by default
-- Supports dedicated news, image, video, and search-and-read tools
+- Supports dedicated news, image, video, and research evidence tools
 - Keeps `web_url_read` available only behind `ENABLE_WEB_URL_READ=true`
 - Supports both STDIO and HTTP transport
 
@@ -20,7 +20,7 @@ The direct `web_url_read` tool is disabled by default in this fork.
 
 That means:
 
-- `searxng_search_and_read` still works
+- `searxng_research` still performs controlled internal reads of selected search results
 - internal fetch-and-convert logic still exists for top search results
 - arbitrary user-supplied URL reads are not exposed unless you opt in
 
@@ -93,9 +93,19 @@ Image-focused wrapper around SearXNG.
 
 Video-focused wrapper around SearXNG.
 
-### `searxng_search_and_read`
+### `searxng_research`
 
-Searches first, then reads the top results into Markdown snippets.
+Searches first, reads selected result pages, chunks the Markdown, and returns ranked source evidence.
+
+Key inputs:
+
+- `query`
+- `max_results`
+- `max_chunks`
+- `max_chunks_per_source`
+- `max_content_length`
+- `chunk_target_chars`
+- `chunk_overlap_chars`
 
 ### `web_url_read`
 
